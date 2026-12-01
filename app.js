@@ -50,7 +50,7 @@
   }
   function defaultState() {
     var list = makeStarter();
-    return { version: 1, lists: [list], activeId: list.id, progress: {}, days: {}, best: {}, spell: {}, spellBest: {}, pin: '' };
+    return { version: 1, lists: [list], activeId: list.id, progress: {}, days: {}, best: {}, spell: {}, spellBest: {}, pin: '', justAdded: [] };
   }
   var state;
   function load() {
@@ -59,7 +59,7 @@
       if (raw) {
         var s = JSON.parse(raw);
         if (s && Array.isArray(s.lists)) {
-          s.progress = s.progress || {}; s.days = s.days || {}; s.best = s.best || {}; s.spell = s.spell || {}; s.spellBest = s.spellBest || {}; s.pin = s.pin || '';
+          s.progress = s.progress || {}; s.days = s.days || {}; s.best = s.best || {}; s.spell = s.spell || {}; s.spellBest = s.spellBest || {}; s.pin = s.pin || ''; s.justAdded = Array.isArray(s.justAdded) ? s.justAdded : [];
           if (!s.lists.length) s.lists.push(makeStarter());
           if (!s.lists.some(function (l) { return l.id === s.activeId; })) s.activeId = s.lists[0].id;
           return s;
@@ -75,6 +75,38 @@
   function activeList() {
     for (var i = 0; i < state.lists.length; i++) if (state.lists[i].id === state.activeId) return state.lists[i];
     return state.lists[0];
+  }
+  function wordById(list, id) {
+    for (var i = 0; i < list.words.length; i++) if (list.words[i].id === id) return list.words[i];
+    return null;
+  }
+  // Newly added words are remembered so they show up first in the next game, not lost in a shuffle.
+  function markJustAdded(ids) {
+    state.justAdded = (state.justAdded || []).filter(function (id) { return ids.indexOf(id) < 0; });
+    state.justAdded = ids.concat(state.justAdded);
+  }
+  function takeJustAdded(list, n) {
+    var out = [], seen = {};
+    (state.justAdded || []).forEach(function (id) {
+      if (out.length >= n || seen[id]) return;
+      var w = wordById(list, id);
+      if (w) { seen[id] = true; out.push(w); }
+    });
+    return out;
+  }
+  function clearJustAdded(ids) {
+    if (!ids || !ids.length) return;
+    var drop = {};
+    ids.forEach(function (id) { drop[id] = true; });
+    var next = (state.justAdded || []).filter(function (id) { return !drop[id]; });
+    if (next.length === (state.justAdded || []).length) return;
+    state.justAdded = next;
+    save();
+  }
+  function pruneJustAdded() {
+    var keep = {};
+    state.lists.forEach(function (l) { l.words.forEach(function (w) { keep[w.id] = true; }); });
+    state.justAdded = (state.justAdded || []).filter(function (id) { return keep[id]; });
   }
   function prog(wordId) {
     var p = state.progress[wordId];
@@ -364,6 +396,9 @@
     var words = activeList().words;
     if (!words.length) return null;
     if (words.length === 1) return words[0];
+    // A word just added by a grown-up comes first, so they can tell it worked.
+    var fresh = takeJustAdded(activeList(), words.length);
+    for (var f = 0; f < fresh.length; f++) if (fresh[f].id !== lastId) return fresh[f];
     // Still-learning words come back much more often than mastered ones.
     var weights = { 0: 6, 1: 4, 2: 2 };
     var pool = words.filter(function (w) { return w.id !== lastId; });
@@ -420,6 +455,7 @@
     var wasMastered = p.level >= MASTER_LEVEL;
     p.seen = (p.seen || 0) + 1;
     p.level = knewIt ? Math.min(p.level + 1, MASTER_LEVEL) : 0;
+    clearJustAdded([current.id]);
     flashCount++;
     var msg;
     if (knewIt) {
@@ -443,7 +479,10 @@
     $('matchEmpty').hidden = words.length >= 2;
     $('matchArea').hidden = words.length < 2;
     if (words.length < 2) return;
-    var pick = shuffle(words).slice(0, Math.min(MATCH_SIZE, words.length));
+    var n = Math.min(MATCH_SIZE, words.length);
+    var fresh = takeJustAdded(activeList(), n);
+    var rest = words.filter(function (w) { return !fresh.some(function (f) { return f.id === w.id; }); });
+    var pick = fresh.concat(shuffle(rest)).slice(0, n);
     mState = { pairs: pick, sel: null, left: pick.length, start: 0, mistakes: 0, done: false };
     $('matchDone').hidden = true;
     $('matchBoard').hidden = false;
@@ -486,6 +525,7 @@
     mState.sel = null;
     if (sel.dataset.id === t.dataset.id) {
       [sel, t].forEach(function (x) { x.classList.add('matched'); x.disabled = true; });
+      clearJustAdded([sel.dataset.id]);
       mState.left--;
       $('matchLive').textContent = 'Match!';
       if (mState.left === 0) finishMatch();
@@ -568,6 +608,12 @@
   function pickSpellRound() {
     var words = activeList().words.slice();
     var n = Math.min(SPELL_ROUND, words.length), out = [];
+    // Newly added words go first in the round so a grown-up can hear that they landed.
+    var fresh = takeJustAdded(activeList(), n);
+    fresh.forEach(function (w) {
+      out.push(w);
+      words = words.filter(function (x) { return x.id !== w.id; });
+    });
     // Weighted pick without repeats: missed words come back more often.
     var weights = { 0: 6, 1: 4, 2: 2 };
     while (out.length < n) {
@@ -651,6 +697,7 @@
     var w = spellWord();
     var p = prog(w.id), r = spellRec(w.id);
     p.seen = (p.seen || 0) + 1;
+    clearJustAdded([w.id]);
     var fb = $('spellFeedback'); fb.innerHTML = '';
     sp.shown = inp.value;
     if (tryText.toLowerCase() === w.word.trim().toLowerCase()) {
@@ -808,6 +855,10 @@
     });
     $('deleteListBtn').disabled = state.lists.length < 2;
     var l = activeList();
+    if (!$('editId').value) $('addTitle').textContent = 'Add a word to \u201C' + l.name + '\u201D';
+    var note = 'Kids practice \u201C' + l.name + '\u201D (' + l.words.length + ' word' + (l.words.length === 1 ? '' : 's') + '). Words you add go into this list and come up first next time you play.';
+    if (state.lists.length > 1) note = 'Kids practice \u201C' + l.name + '\u201D until you switch lists above. Words you add go into this list only, not the others.';
+    $('listPlayNote').textContent = note;
     $('wordCount').textContent = l.words.length;
     var ul = $('wordAdmin'); ul.innerHTML = '';
     if (!l.words.length) ul.appendChild(el('li', 'note', 'No words yet. Add some above or paste a list below.'));
@@ -826,6 +877,7 @@
         if (!confirm('Delete \u201C' + w.word + '\u201D?')) return;
         l.words = l.words.filter(function (x) { return x.id !== w.id; });
         delete state.progress[w.id]; delete state.spell[w.id]; deleteClip(w.id);
+        pruneJustAdded();
         if ($('editId').value === w.id) resetForm();
         save(); renderParent(); toast('Deleted ' + w.word);
       });
@@ -835,7 +887,7 @@
   }
   function resetForm() {
     $('wordForm').reset(); $('editId').value = '';
-    $('addTitle').textContent = 'Add a word'; $('saveWordBtn').textContent = 'Add word';
+    $('addTitle').textContent = 'Add a word to \u201C' + activeList().name + '\u201D'; $('saveWordBtn').textContent = 'Add word';
     $('cancelEditBtn').hidden = true;
     if (rec) rec.stop();
     freshRec = {};
@@ -868,8 +920,10 @@
       }
       toast('Saved ' + word);
     } else {
-      l.words.push({ id: uid(), word: word, meaning: meaning, sentence: sentence });
-      toast('Added ' + word);
+      var nw = { id: uid(), word: word, meaning: meaning, sentence: sentence };
+      l.words.push(nw);
+      markJustAdded([nw.id]);
+      toast('Added ' + word + ' to \u201C' + l.name + '\u201D. It will come up first next time you play.');
     }
     save(); resetForm(); renderParent(); $('fWord').focus();
   }
@@ -947,13 +1001,16 @@
   }
   function bulkAdd() {
     var r = parseBulk($('bulkText').value);
-    var l = activeList(), added = 0, dup = 0;
+    var l = activeList(), added = 0, dup = 0, ids = [];
     r.items.forEach(function (it) {
       if (hasWord(l, it.word)) { dup++; return; }
-      l.words.push({ id: uid(), word: it.word, meaning: it.meaning, sentence: it.sentence }); added++;
+      var nw = { id: uid(), word: it.word, meaning: it.meaning, sentence: it.sentence };
+      l.words.push(nw); added++; ids.push(nw.id);
     });
+    if (ids.length) markJustAdded(ids);
     save(); renderParent();
-    var msg = 'Added ' + added + ' word' + (added === 1 ? '' : 's') + '.';
+    var msg = 'Added ' + added + ' word' + (added === 1 ? '' : 's') + ' to \u201C' + l.name + '\u201D.';
+    if (added) msg += ' They will come up first next time you play.';
     if (dup) msg += ' Skipped ' + dup + ' already in the list.';
     if (r.bad) msg += ' ' + r.bad + ' line' + (r.bad === 1 ? '' : 's') + ' had no \u201C - \u201D between word and meaning.';
     $('bulkResult').textContent = msg;
@@ -1010,6 +1067,7 @@
       if (!confirm('Delete the list \u201C' + l.name + '\u201D and its ' + l.words.length + ' words?')) return;
       l.words.forEach(function (w) { delete state.progress[w.id]; delete state.spell[w.id]; deleteClip(w.id); });
       delete state.spellBest[l.id];
+      pruneJustAdded();
       state.lists = state.lists.filter(function (x) { return x.id !== l.id; });
       state.activeId = state.lists[0].id; save(); resetForm(); renderParent(); toast('List deleted');
     });
@@ -1053,7 +1111,7 @@
   }
 
   // expose small bits for testing only
-  window.__wordWizard = { parseBulk: parseBulk, getState: function () { return state; }, spellNow: function () { return sp && sp.queue[sp.idx] ? sp.queue[sp.idx].word : null; }, canSpeak: function () { return canSpeak; }, playLog: playLog, voices: function () { return voiceList.map(function (v) { return v.name + ' | ' + v.lang + ' | ' + voiceScore(v); }); }, clips: function () { return Object.keys(myClips); } };
+  window.__wordWizard = { parseBulk: parseBulk, getState: function () { return state; }, spellNow: function () { return sp && sp.queue[sp.idx] ? sp.queue[sp.idx].word : null; }, spellQueue: function () { return sp && sp.queue ? sp.queue.map(function (w) { return w.word; }) : []; }, canSpeak: function () { return canSpeak; }, playLog: playLog, voices: function () { return voiceList.map(function (v) { return v.name + ' | ' + v.lang + ' | ' + voiceScore(v); }); }, clips: function () { return Object.keys(myClips); } };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

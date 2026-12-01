@@ -285,3 +285,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 #recBtn.recording { background: #B3122B; color: var(--white); border-color: #B3122B; animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: 0.7; } }
 .wa-mic { font-size: 0.85rem; color: var(--purple-dark); font-weight: 700; }
+
+.play-list-btns { margin-top: 8px; }
+.play-list-btns .small-btn { flex: 1 1 auto; }
+#listPlayNote { margin-top: 8px; }

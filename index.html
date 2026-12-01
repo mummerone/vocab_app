@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
   <header class="topbar">
@@ -207,6 +207,12 @@
           <h2 class="h2">Word lists</h2>
           <label for="listSelect" class="label">Practicing now</label>
           <select id="listSelect" class="input"></select>
+          <p class="note" id="listPlayNote"></p>
+          <div class="row-btns play-list-btns">
+            <a class="small-btn" href="#spell" id="playListSpell">🎧 Hear &amp; Spell this list</a>
+            <a class="small-btn" href="#flash" id="playListFlash">🃏 Flashcards</a>
+            <a class="small-btn" href="#match" id="playListMatch">🧩 Match</a>
+          </div>
           <div class="row-btns">
             <button type="button" class="small-btn" id="newListBtn">➕ New list</button>
             <button type="button" class="small-btn" id="renameListBtn">✏️ Rename</button>
@@ -292,6 +298,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="confetti" class="confetti" aria-hidden="true"></div>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
