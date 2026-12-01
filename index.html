@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Word Wizard – Vocabulary Practice</title>
+  <meta name="description" content="Practice weekly vocabulary words with flashcards and a matching game.">
+  <meta name="theme-color" content="#5B3CC4">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Word Wizard">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#home" aria-label="Word Wizard home">
+      <span class="brand-icon" aria-hidden="true">🪄</span>
+      <span class="brand-name">Word Wizard</span>
+    </a>
+    <div class="topstats" aria-label="Today's progress">
+      <span class="chip" id="chipStars" title="Stars today">⭐ <b id="starsToday">0</b></span>
+      <span class="chip" id="chipStreak" title="Day streak">🔥 <b id="streakNum">0</b></span>
+    </div>
+  </header>
+
+  <main id="app">
+    <!-- HOME -->
+    <section id="view-home" class="view" aria-labelledby="homeTitle">
+      <h1 id="homeTitle" class="hello">Hi, word wizard! 👋</h1>
+      <p class="sub">Practicing: <b id="homeListName">—</b> · <span id="homeWordCount">0</span> words</p>
+      <div class="home-grid">
+        <a class="big-btn btn-flash" href="#flash">
+          <span class="big-emoji" aria-hidden="true">🃏</span>
+          <span class="big-label">Flashcards</span>
+          <span class="big-hint">Flip, learn, repeat</span>
+        </a>
+        <a class="big-btn btn-match" href="#match">
+          <span class="big-emoji" aria-hidden="true">🧩</span>
+          <span class="big-label">Match Game</span>
+          <span class="big-hint">Beat your best time</span>
+        </a>
+        <a class="big-btn btn-stars" href="#progress">
+          <span class="big-emoji" aria-hidden="true">🏆</span>
+          <span class="big-label">My Stars</span>
+          <span class="big-hint"><span id="homeMastered">0</span> words mastered</span>
+        </a>
+      </div>
+      <div class="grownups-row">
+        <a class="small-btn" href="#parent" id="grownupsBtn">🔒 Grown-ups</a>
+      </div>
+    </section>
+
+    <!-- FLASHCARDS -->
+    <section id="view-flash" class="view" hidden aria-labelledby="flashTitle">
+      <div class="view-head">
+        <a class="back-btn" href="#home">← Home</a>
+        <h1 id="flashTitle">Flashcards</h1>
+      </div>
+      <div id="flashEmpty" class="empty" hidden>
+        <p>No words yet! Ask a grown-up to add this week's words.</p>
+      </div>
+      <div id="flashArea">
+        <p class="flash-meta"><span id="flashMastery" aria-label="Mastery"></span> <span id="flashCount">Cards today: 0</span></p>
+        <div class="card-wrap">
+          <button type="button" id="card" class="card" aria-describedby="cardHelp">
+            <span class="card-inner">
+              <span class="card-face card-front">
+                <span class="card-word" id="cardWord">word</span>
+                <span class="card-tap">👆 Tap to flip</span>
+              </span>
+              <span class="card-face card-back">
+                <span class="card-word-small" id="cardWordBack">word</span>
+                <span class="card-meaning" id="cardMeaning">meaning</span>
+                <span class="card-sentence" id="cardSentence"></span>
+              </span>
+            </span>
+          </button>
+          <p id="cardHelp" class="sr-only">Tap the card to see what the word means.</p>
+        </div>
+        <div class="flash-tools">
+          <button type="button" class="tool-btn" id="speakBtn">🔊 Hear it</button>
+          <button type="button" class="tool-btn" id="flipBtn">🔄 Flip</button>
+        </div>
+        <div class="flash-actions">
+          <button type="button" class="act-btn act-learning" id="learningBtn">🤔 Still learning</button>
+          <button type="button" class="act-btn act-know" id="knowBtn">😀 I know it!</button>
+        </div>
+        <p class="cheer" id="flashCheer" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- MATCH GAME -->
+    <section id="view-match" class="view" hidden aria-labelledby="matchTitle">
+      <div class="view-head">
+        <a class="back-btn" href="#home">← Home</a>
+        <h1 id="matchTitle">Match Game</h1>
+      </div>
+      <div id="matchEmpty" class="empty" hidden>
+        <p>You need at least 2 words to play. Ask a grown-up to add more!</p>
+      </div>
+      <div id="matchArea">
+        <div class="match-bar">
+          <span class="timer" aria-label="Time">⏱️ <b id="timer">0.0</b>s</span>
+          <span class="best">🏅 Best: <b id="bestTime">—</b></span>
+        </div>
+        <p class="match-help" id="matchHelp">Tap a word, then tap what it means.</p>
+        <div class="match-board" id="matchBoard">
+          <div class="match-col" id="colWords" aria-label="Words"></div>
+          <div class="match-col" id="colMeanings" aria-label="Meanings"></div>
+        </div>
+        <div class="match-done" id="matchDone" hidden>
+          <p class="done-big" id="doneMsg">You did it! 🎉</p>
+          <p class="done-small" id="doneTime"></p>
+          <button type="button" class="act-btn act-know" id="playAgainBtn">▶️ Play again</button>
+        </div>
+        <p class="sr-only" id="matchLive" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- PROGRESS -->
+    <section id="view-progress" class="view" hidden aria-labelledby="progTitle">
+      <div class="view-head">
+        <a class="back-btn" href="#home">← Home</a>
+        <h1 id="progTitle">My Stars</h1>
+      </div>
+      <div class="stat-grid">
+        <div class="stat"><span class="stat-num" id="pStars">0</span><span class="stat-label">⭐ stars today</span></div>
+        <div class="stat"><span class="stat-num" id="pStreak">0</span><span class="stat-label">🔥 day streak</span></div>
+        <div class="stat"><span class="stat-num" id="pMastered">0</span><span class="stat-label">🏆 words mastered</span></div>
+        <div class="stat"><span class="stat-num" id="pBest">—</span><span class="stat-label">🏅 best match time</span></div>
+      </div>
+      <h2 class="h2">This week</h2>
+      <div class="week" id="weekChart" aria-label="Stars in the last 7 days"></div>
+      <h2 class="h2">My words</h2>
+      <p class="sub small">3 dots = mastered! Get a word right 3 times in a row.</p>
+      <ul class="word-progress" id="wordProgress"></ul>
+    </section>
+
+    <!-- PARENT -->
+    <section id="view-parent" class="view" hidden aria-labelledby="parentTitle">
+      <div class="view-head">
+        <a class="back-btn" href="#home">← Home</a>
+        <h1 id="parentTitle">Grown-ups</h1>
+      </div>
+
+      <div id="pinGate" class="panel" hidden>
+        <label for="pinEntry" class="label">Enter your 4-digit PIN</label>
+        <input id="pinEntry" class="input pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+        <button type="button" class="act-btn act-know" id="pinGo">Unlock</button>
+        <p class="error" id="pinError" aria-live="polite"></p>
+        <p class="note">Forgot the PIN? Clearing this site's data in the browser settings resets it (and the word lists).</p>
+      </div>
+
+      <div id="parentBody">
+        <div class="panel">
+          <h2 class="h2">Word lists</h2>
+          <label for="listSelect" class="label">Practicing now</label>
+          <select id="listSelect" class="input"></select>
+          <div class="row-btns">
+            <button type="button" class="small-btn" id="newListBtn">➕ New list</button>
+            <button type="button" class="small-btn" id="renameListBtn">✏️ Rename</button>
+            <button type="button" class="small-btn danger" id="deleteListBtn">🗑️ Delete list</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2 class="h2" id="addTitle">Add a word</h2>
+          <form id="wordForm" autocomplete="off">
+            <input type="hidden" id="editId">
+            <label class="label" for="fWord">Word</label>
+            <input class="input" id="fWord" maxlength="40" required>
+            <label class="label" for="fMeaning">Kid-friendly meaning</label>
+            <input class="input" id="fMeaning" maxlength="160" required>
+            <label class="label" for="fSentence">Example sentence <span class="opt">(optional)</span></label>
+            <input class="input" id="fSentence" maxlength="200">
+            <div class="row-btns">
+              <button type="submit" class="act-btn act-know" id="saveWordBtn">Add word</button>
+              <button type="button" class="small-btn" id="cancelEditBtn" hidden>Cancel</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="panel">
+          <h2 class="h2">Words in this list (<span id="wordCount">0</span>)</h2>
+          <ul class="word-admin" id="wordAdmin"></ul>
+        </div>
+
+        <div class="panel">
+          <h2 class="h2">Paste many words</h2>
+          <p class="note">One per line: <code>word - meaning</code>. Add a sentence after a <code>|</code> if you like:<br><code>brave - not afraid | The brave dog saved the cat.</code></p>
+          <label class="label sr-only" for="bulkText">Words to paste</label>
+          <textarea id="bulkText" class="input" rows="6" placeholder="enormous - very, very big&#10;fragile - easy to break | Be careful, the vase is fragile."></textarea>
+          <button type="button" class="act-btn act-know" id="bulkAddBtn">Add these words</button>
+          <p class="note" id="bulkResult" aria-live="polite"></p>
+        </div>
+
+        <div class="panel">
+          <h2 class="h2">Settings</h2>
+          <label class="label" for="pinSet">Grown-ups PIN <span class="opt">(optional, 4 digits — leave blank for none)</span></label>
+          <input class="input pin-input" id="pinSet" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+          <div class="row-btns">
+            <button type="button" class="small-btn" id="pinSaveBtn">Save PIN</button>
+            <button type="button" class="small-btn danger" id="resetProgressBtn">Reset stars &amp; progress</button>
+          </div>
+          <p class="note" id="settingsMsg" aria-live="polite"></p>
+          <p class="note">Everything is saved only on this device. No ads, no accounts, nothing is sent anywhere.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="confetti" class="confetti" aria-hidden="true"></div>
+
+  <script src="app.js?v=1"></script>
+</body>
+</html>

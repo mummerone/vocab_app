@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="110" fill="#5B3CC4"/>
+  <rect x="96" y="120" width="320" height="230" rx="36" fill="#FFD54F" stroke="#F2B705" stroke-width="10" transform="rotate(-6 256 235)"/>
+  <text x="256" y="275" font-family="Trebuchet MS, Arial, sans-serif" font-size="150" font-weight="800" fill="#2B2250" text-anchor="middle" transform="rotate(-6 256 235)">Abc</text>
+  <path d="M256 372 l18 38 42 5 -31 28 8 41 -37 -21 -37 21 8 -41 -31 -28 42 -5z" fill="#FFFFFF"/>
+</svg>
