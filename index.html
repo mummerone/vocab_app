@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
   <header class="topbar">
@@ -224,6 +224,16 @@
             <input class="input" id="fMeaning" maxlength="160" required>
             <label class="label" for="fSentence">Example sentence <span class="opt">(optional)</span></label>
             <input class="input" id="fSentence" maxlength="200">
+            <div id="recBox" class="rec-box" hidden>
+              <span class="label">Your own voice for this word <span class="opt">(optional)</span></span>
+              <div class="row-btns">
+                <button type="button" class="small-btn" id="recBtn">🎙️ Record</button>
+                <button type="button" class="small-btn" id="recPlayBtn">▶️ Play</button>
+                <button type="button" class="small-btn danger" id="recDelBtn">Remove</button>
+              </div>
+              <p class="note">Tap Record, say the word clearly once, then tap Stop (it stops by itself after 4 seconds). Your recording is used instead of the computer voice.</p>
+            </div>
+            <p class="note" id="recTip" hidden>Tip: after adding a word, tap ✏️ next to it to record your own voice saying it.</p>
             <div class="row-btns">
               <button type="submit" class="act-btn act-know" id="saveWordBtn">Add word</button>
               <button type="button" class="small-btn" id="cancelEditBtn" hidden>Cancel</button>
@@ -245,6 +255,24 @@
           <p class="note" id="bulkResult" aria-live="polite"></p>
         </div>
 
+        <div class="panel" id="voicePanel">
+          <h2 class="h2">Voice</h2>
+          <p class="note">The starter words use a recorded, natural-sounding voice. Words you add use this device's voice, or your own recording (tap ✏️ on a word).</p>
+          <div id="voiceControls">
+            <label class="label" for="voiceSelect">Device voice for new words</label>
+            <select id="voiceSelect" class="input"></select>
+          </div>
+          <label class="label" for="rateRange">Speaking speed: <b id="rateVal">0.80</b> <span class="opt">(slower ← → faster)</span></label>
+          <input type="range" id="rateRange" class="range" min="0.5" max="1.2" step="0.05" value="0.8">
+          <div class="row-btns">
+            <button type="button" class="small-btn" id="testVoiceBtn">🔊 Test device voice</button>
+            <button type="button" class="small-btn" id="testRecordedBtn">🔊 Test recorded voice</button>
+          </div>
+          <p class="note" id="voiceMsg" aria-live="polite"></p>
+          <p class="note tip"><b>Clearer voice on iPhone/iPad:</b> open Settings › Accessibility › Spoken Content › Voices › English, download an “Enhanced” or “Premium” voice (Ava, Samantha or Zoe sound great), then come back and pick it above.</p>
+          <p class="note tip"><b>On Android:</b> “Google US English” is usually the clearest. Voices can be added in Settings › Text-to-speech.</p>
+        </div>
+
         <div class="panel">
           <h2 class="h2">Settings</h2>
           <label class="label" for="pinSet">Grown-ups PIN <span class="opt">(optional, 4 digits — leave blank for none)</span></label>
@@ -264,6 +292,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="confetti" class="confetti" aria-hidden="true"></div>
 
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

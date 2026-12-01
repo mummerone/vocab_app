@@ -276,3 +276,12 @@ h1[tabindex="-1"]:focus { outline: none; }
 .missed-list b { font-size: 1.2rem; }
 .missed-list span { display: block; color: var(--ink-soft); font-size: 0.95rem; }
 @media (min-width: 640px) { .spell-input { font-size: 2.1rem; min-height: 80px; } .fb-word { font-size: 2.4rem; } }
+
+/* ---------- Voice settings & recording ---------- */
+.range { width: 100%; min-height: 48px; accent-color: var(--purple); }
+.tip { background: #EEF6FF; border-radius: 12px; padding: 10px 12px; color: var(--ink); }
+.rec-box { margin-top: 14px; padding: 12px; border: 2px dashed #CFC4A6; border-radius: 14px; }
+.rec-box .row-btns { margin-top: 6px; }
+#recBtn.recording { background: #B3122B; color: var(--white); border-color: #B3122B; animation: pulse 1s infinite; }
+@keyframes pulse { 50% { opacity: 0.7; } }
+.wa-mic { font-size: 0.85rem; color: var(--purple-dark); font-weight: 700; }

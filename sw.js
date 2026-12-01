@@ -1,15 +1,52 @@
 /* Word Wizard offline cache. Bump CACHE when files change so phones get the update. */
-var CACHE = 'word-wizard-v2';
+var CACHE = 'word-wizard-v3';
 var ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2',
-  './app.js?v=2',
+  './styles.css?v=3',
+  './app.js?v=3',
   './manifest.json',
   './icon.svg',
   './icon-192.png',
   './icon-512.png'
-];
+].concat([
+  'audio/ancient-m.mp3',
+  'audio/ancient-s.mp3',
+  'audio/ancient.mp3',
+  'audio/brave-m.mp3',
+  'audio/brave-s.mp3',
+  'audio/brave.mp3',
+  'audio/cautious-m.mp3',
+  'audio/cautious-s.mp3',
+  'audio/cautious.mp3',
+  'audio/curious-m.mp3',
+  'audio/curious-s.mp3',
+  'audio/curious.mp3',
+  'audio/enormous-m.mp3',
+  'audio/enormous-s.mp3',
+  'audio/enormous.mp3',
+  'audio/fragile-m.mp3',
+  'audio/fragile-s.mp3',
+  'audio/fragile.mp3',
+  'audio/frequent-m.mp3',
+  'audio/frequent-s.mp3',
+  'audio/frequent.mp3',
+  'audio/generous-m.mp3',
+  'audio/generous-s.mp3',
+  'audio/generous.mp3',
+  'audio/habitat-m.mp3',
+  'audio/habitat-s.mp3',
+  'audio/habitat.mp3',
+  'audio/observe-m.mp3',
+  'audio/observe-s.mp3',
+  'audio/observe.mp3',
+  'audio/predict-m.mp3',
+  'audio/predict-s.mp3',
+  'audio/predict.mp3',
+  'audio/recycle-m.mp3',
+  'audio/recycle-s.mp3',
+  'audio/recycle.mp3'
+].map(function (f) { return './' + f; }));
 
 self.addEventListener('install', function (event) {
   event.waitUntil(

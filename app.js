@@ -125,20 +125,203 @@
     setTimeout(function () { box.innerHTML = ''; }, 4600);
   }
 
-  // ---------- speech ----------
+  // ---------- voice: recorded clips first, then the clearest device voice ----------
   var canSpeak = !!window.speechSynthesis && typeof window.speechSynthesis.speak === 'function' && typeof window.SpeechSynthesisUtterance === 'function';
-  function speak(text, rate) {
+  function slug(w) { return String(w).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); }
+  // Natural-voice recordings (en-US-JennyNeural) shipped in audio/ for the starter words.
+  // A meaning/sentence clip is only used while the text still matches what was recorded.
+  var RECORDED = {};
+  STARTER.forEach(function (s) { RECORDED[slug(s[0])] = { m: s[1], s: s[2] }; });
+  var DEFAULT_RATE = 0.8;
+  function voicePrefs() { if (!state.voice) state.voice = { name: '', rate: DEFAULT_RATE }; return state.voice; }
+
+  var NOVELTY = /albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|grandma|grandpa|eddy|flo\b|reed|rocko|sandy|shelley|hysterical/i;
+  function voiceScore(v) {
+    var s = 0, n = v.name || '', lang = (v.lang || '').replace('_', '-');
+    if (/^en-US/i.test(lang)) s += 50; else if (/^en/i.test(lang)) s += 20; else return -1000;
+    if (/premium/i.test(n)) s += 45;
+    if (/enhanced/i.test(n)) s += 40;
+    if (/neural|natural/i.test(n)) s += 40;
+    if (/google us english/i.test(n)) s += 35;
+    if (/samantha|ava|allison|aria|jenny|zoe|susan|nicky|evan|nathan|joelle|noelle|emma|michelle/i.test(n)) s += 20;
+    if (/microsoft/i.test(n) && /online/i.test(n)) s += 10;
+    if (/compact|espeak/i.test(n)) s -= 40;
+    if (NOVELTY.test(n)) s -= 200;
+    return s;
+  }
+  var voiceList = [];
+  function loadVoices() {
     if (!canSpeak) return;
     try {
-      window.speechSynthesis.cancel();
+      voiceList = (window.speechSynthesis.getVoices() || [])
+        .filter(function (v) { return /^en/i.test(v.lang || ''); })
+        .sort(function (a, b) { return voiceScore(b) - voiceScore(a) || a.name.localeCompare(b.name); });
+    } catch (e) { voiceList = []; }
+    if (typeof onVoicesLoaded === 'function') onVoicesLoaded();
+  }
+  var onVoicesLoaded = null;
+  function chosenVoice() {
+    var name = voicePrefs().name;
+    if (name) { for (var i = 0; i < voiceList.length; i++) if (voiceList[i].name === name) return voiceList[i]; }
+    return voiceList.filter(function (v) { return voiceScore(v) > 0; })[0] || voiceList[0] || null;
+  }
+
+  // Parent recordings (IndexedDB), loaded at start into blob URLs keyed by word id.
+  var myClips = {};
+  var player = (typeof Audio === 'function') ? new Audio() : null;
+  if (player) player.preload = 'auto';
+  var playToken = 0, playLog = [];
+  function stopVoice() {
+    playToken++;
+    if (player) { try { player.onended = player.onerror = null; player.pause(); } catch (e) {} }
+    if (canSpeak) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+  }
+  function ttsOne(text, tok, done) {
+    if (!canSpeak || !text) { done(false); return; }
+    var finished = false;
+    function fin(ok) { if (finished) return; finished = true; clearTimeout(guard); if (tok === playToken) done(ok); }
+    var guard = setTimeout(function () { fin(true); }, 2500 + text.length * 150); // some browsers never fire onend
+    try {
       var u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-US'; u.rate = rate || 0.85; u.pitch = 1.0;
-      var voices = window.speechSynthesis.getVoices() || [];
-      var us = voices.filter(function (x) { return /^en(-|_)US/i.test(x.lang); });
-      var v = us.filter(function (x) { return /samantha|google us english|aria|jenny|ava|allison/i.test(x.name); })[0] || us.filter(function (x) { return x.localService; })[0] || us[0] || voices.filter(function (x) { return /^en/i.test(x.lang); })[0];
-      if (v) u.voice = v;
+      var v = chosenVoice();
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
+      u.rate = voicePrefs().rate || DEFAULT_RATE; u.pitch = 1; u.volume = 1;
+      u.onend = function () { fin(true); };
+      u.onerror = function () { fin(false); };
+      playLog.push(['tts', text]);
       window.speechSynthesis.speak(u);
-    } catch (e) { /* ignore */ }
+    } catch (e) { fin(false); }
+  }
+  function clipOne(src, tok, done) {
+    if (!player) { done(false); return; }
+    var finished = false;
+    function fin(ok) { if (finished) return; finished = true; clearTimeout(guard); if (tok === playToken) done(ok); }
+    var guard = setTimeout(function () { fin(false); }, 8000);
+    player.onended = function () { fin(true); };
+    player.onerror = function () { fin(false); };
+    try {
+      player.src = src;
+      // Recorded clips are made at a calm pace; the speed slider nudges them too.
+      player.playbackRate = Math.max(0.7, Math.min(1.25, (voicePrefs().rate || DEFAULT_RATE) / DEFAULT_RATE));
+      playLog.push(['clip', src]);
+      var p = player.play();
+      if (p && p.catch) p.catch(function () { fin(false); });
+    } catch (e) { fin(false); }
+  }
+  // items: {src, text} (clip with spoken fallback), {text} (device voice), or {gap: ms}
+  function playPlan(items, onFail) {
+    stopVoice();
+    var tok = playToken, i = 0, anyFail = false;
+    function next() {
+      if (tok !== playToken) return;
+      if (i >= items.length) { if (anyFail && onFail) onFail(); return; }
+      var it = items[i++];
+      if (it.gap) { setTimeout(next, it.gap); return; }
+      if (it.src) {
+        clipOne(it.src, tok, function (ok) {
+          if (ok) return next();
+          ttsOne(it.text, tok, function (ok2) { if (!ok2) anyFail = true; next(); });
+        });
+        return;
+      }
+      ttsOne(it.text, tok, function (ok) { if (!ok) anyFail = true; next(); });
+    }
+    next();
+  }
+  function wordItem(w) {
+    if (myClips[w.id]) return { src: myClips[w.id], text: w.word };
+    if (RECORDED[slug(w.word)]) return { src: 'audio/' + slug(w.word) + '.mp3', text: w.word };
+    return { text: w.word };
+  }
+  function extraItem(w, kind) { // kind 'm' (meaning) or 's' (sentence)
+    var text = kind === 'm' ? w.meaning : w.sentence;
+    var r = RECORDED[slug(w.word)];
+    if (r && clean(r[kind]) === clean(text)) return { src: 'audio/' + slug(w.word) + '-' + kind + '.mp3', text: text };
+    return { text: text };
+  }
+  function hasAudio(w) { return canSpeak || !!myClips[w.id] || !!RECORDED[slug(w.word)]; }
+  function sayWord(w, twice, onFail) {
+    var it = wordItem(w);
+    playPlan(twice ? [it, { gap: 700 }, it] : [it], onFail);
+  }
+  function sayMeaning(w) { playPlan([wordItem(w), { gap: 500 }, extraItem(w, 'm')]); }
+  function saySentence(w) {
+    var it = wordItem(w);
+    playPlan(w.sentence ? [it, { gap: 500 }, extraItem(w, 's'), { gap: 600 }, it] : [it]);
+  }
+  // Plain device speech (used by "Test voice").
+  function speak(text) { playPlan([{ text: text }]); }
+
+  // ---------- parent voice recordings (IndexedDB) ----------
+  var canRecord = !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.indexedDB);
+  var dbp = null;
+  function db() {
+    if (!window.indexedDB) return Promise.reject(new Error('no idb'));
+    if (!dbp) dbp = new Promise(function (res, rej) {
+      var r = indexedDB.open('wordWizardAudio', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('clips'); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+    return dbp;
+  }
+  function idb(mode, fn) {
+    return db().then(function (d) {
+      return new Promise(function (res, rej) {
+        var tx = d.transaction('clips', mode), st = tx.objectStore('clips'), out = fn(st);
+        tx.oncomplete = function () { res(out && out.result); };
+        tx.onerror = function () { rej(tx.error); };
+      });
+    });
+  }
+  function loadClips() {
+    if (!window.indexedDB) return Promise.resolve();
+    return db().then(function (d) {
+      return new Promise(function (res) {
+        var tx = d.transaction('clips', 'readonly'), req = tx.objectStore('clips').openCursor();
+        req.onsuccess = function () {
+          var c = req.result;
+          if (c) { if (c.value instanceof Blob) myClips[c.key] = URL.createObjectURL(c.value); c.continue(); } else res();
+        };
+        req.onerror = function () { res(); };
+      });
+    }).catch(function () {});
+  }
+  function saveClip(id, blob) {
+    return idb('readwrite', function (st) { return st.put(blob, id); }).then(function () {
+      if (myClips[id]) URL.revokeObjectURL(myClips[id]);
+      myClips[id] = URL.createObjectURL(blob);
+    });
+  }
+  function deleteClip(id) {
+    if (myClips[id]) { URL.revokeObjectURL(myClips[id]); delete myClips[id]; }
+    if (!window.indexedDB) return Promise.resolve();
+    return idb('readwrite', function (st) { return st.delete(id); }).catch(function () {});
+  }
+  var rec = null, freshRec = {};
+  function startRecording(id, onState) {
+    if (!canRecord) { toast('This browser can\u2019t record. Try Safari or Chrome.'); return; }
+    if (rec) { rec.stop(); return; }
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
+      var types = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
+      var type = types.filter(function (t) { return MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t); })[0];
+      var mr, chunks = [];
+      try { mr = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream); }
+      catch (e) { stream.getTracks().forEach(function (t) { t.stop(); }); toast('Recording didn\u2019t start. Try again.'); return; }
+      rec = mr;
+      var autoStop = setTimeout(function () { if (mr.state !== 'inactive') mr.stop(); }, 4000);
+      mr.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      mr.onstop = function () {
+        clearTimeout(autoStop); rec = null;
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        var blob = new Blob(chunks, { type: mr.mimeType || type || 'audio/webm' });
+        if (blob.size < 500) { onState('idle'); toast('That was too short. Tap Record and say the word.'); return; }
+        saveClip(id, blob).then(function () { freshRec[id] = true; onState('saved'); toast('Saved your voice!'); playPlan([{ src: myClips[id] }]); })
+          .catch(function () { onState('idle'); toast('Could not save the recording.'); });
+      };
+      mr.start();
+      onState('recording');
+    }).catch(function () { onState('idle'); toast('Microphone not allowed. Check the browser\u2019s mic permission.'); });
   }
 
   // ---------- routing ----------
@@ -150,7 +333,7 @@
     if (name !== 'match') stopTimer();
     $('confetti').innerHTML = '';
     if (name !== 'spell' && sp) { clearTimeout(sp.timer); sp = null; }
-    if (canSpeak && name !== 'flash' && name !== 'spell') { try { window.speechSynthesis.cancel(); } catch (e) {} }
+    stopVoice();
     VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== name; });
     window.scrollTo(0, 0);
     if (name === 'home') renderHome();
@@ -220,6 +403,7 @@
     $('cardMeaning').textContent = w.meaning;
     $('cardSentence').textContent = w.sentence ? '\u201C' + w.sentence + '\u201D' : '';
     setFlipped(false);
+    $('speakBtn').hidden = !hasAudio(w);
     renderDots($('flashMastery'), Math.min(prog(w.id).level, MASTER_LEVEL));
     $('flashCount').textContent = 'Cards today: ' + flashCount;
   }
@@ -227,7 +411,6 @@
     var words = activeList().words;
     $('flashEmpty').hidden = words.length > 0;
     $('flashArea').hidden = words.length === 0;
-    $('speakBtn').hidden = !canSpeak;
     $('flashCheer').textContent = '';
     if (words.length) showCard(pickWord());
   }
@@ -401,11 +584,11 @@
     }
     return out;
   }
-  function spellSpeak(text, delay) {
-    if (!canSpeak) return;
+  function spellSpeak(w, twice, delay) {
     var mine = sp;
-    setTimeout(function () { if (sp && sp === mine) speak(text, 0.75); }, delay || 0);
+    setTimeout(function () { if (sp && sp === mine) sayWord(w, twice, showClue); }, delay || 0);
   }
+  function showClue() { if (sp && sp.phase !== 'done') { $('spellNoVoice').hidden = false; } }
   function startSpell() {
     clearTimeout(sp && sp.timer);
     var words = activeList().words;
@@ -415,8 +598,6 @@
     sp = { queue: pickSpellRound(), idx: 0, score: 0, missed: [], phase: 'answer', timer: null };
     $('spellEnd').hidden = true;
     $('spellPlay').hidden = false;
-    $('spellHear').hidden = !canSpeak;
-    $('spellNoVoice').hidden = canSpeak;
     showSpellWord();
   }
   function spellWord() { return sp.queue[sp.idx]; }
@@ -431,10 +612,13 @@
     $('spellActionBtn').classList.remove('next');
     $('spellCount').textContent = 'Word ' + (sp.idx + 1) + ' of ' + sp.queue.length;
     $('spellScore').textContent = '⭐ ' + sp.score;
+    var audible = hasAudio(w);
+    $('spellHear').hidden = !audible;
+    $('spellNoVoice').hidden = audible;
     $('hearSentenceBtn').hidden = !w.sentence;
     $('spellClue').textContent = w.meaning;
     try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
-    spellSpeak(w.word, 250);
+    if (audible) spellSpeak(w, true, 250);
   }
   function lcsMarks(a, b) {
     // Marks which letters of a (her try) and b (correct word) line up, so the differences can be highlighted.
@@ -503,7 +687,7 @@
       fb.appendChild(box);
       $('spellActionBtn').textContent = 'Next ▶';
       $('spellActionBtn').classList.add('next');
-      spellSpeak(w.word, 550);
+      spellSpeak(w, false, 550);
       save();
     }
     inp.focus({ preventScroll: true });
@@ -543,10 +727,10 @@
       // After Check, the box is frozen until Next so a stray key can't erase the answer.
       if (sp && sp.phase !== 'answer') this.value = sp.shown;
     });
-    $('hearAgainBtn').addEventListener('click', function () { if (sp && sp.phase !== 'done') speak(spellWord().word, 0.75); $('spellInput').focus({ preventScroll: true }); });
+    $('hearAgainBtn').addEventListener('click', function () { if (sp && sp.phase !== 'done') sayWord(spellWord(), false, showClue); $('spellInput').focus({ preventScroll: true }); });
     $('hearSentenceBtn').addEventListener('click', function () {
       if (!sp || sp.phase === 'done') return;
-      var w = spellWord(); speak(w.word + '. ' + (w.sentence || '') + ' ' + w.word + '.', 0.8);
+      saySentence(spellWord());
       $('spellInput').focus({ preventScroll: true });
     });
     // Keep the phone keyboard up: buttons don't steal focus from the text box.
@@ -613,6 +797,8 @@
     else { $('pinError').textContent = 'That PIN is not right. Try again.'; $('pinEntry').value = ''; }
   }
   function renderParent() {
+    renderVoiceSettings();
+    renderRecBox();
     $('noSpeechNote').hidden = canSpeak;
     var sel = $('listSelect'); sel.innerHTML = '';
     state.lists.forEach(function (l) {
@@ -629,6 +815,7 @@
       var li = el('li');
       var txt = el('div', 'wa-text');
       txt.appendChild(el('div', 'wa-word', w.word));
+      if (myClips[w.id]) txt.appendChild(el('div', 'wa-mic', '🎙️ your voice'));
       txt.appendChild(el('div', 'wa-meaning', w.meaning + (w.sentence ? ' \u2014 \u201C' + w.sentence + '\u201D' : '')));
       li.appendChild(txt);
       var btns = el('div', 'wa-btns');
@@ -638,7 +825,7 @@
       d.addEventListener('click', function () {
         if (!confirm('Delete \u201C' + w.word + '\u201D?')) return;
         l.words = l.words.filter(function (x) { return x.id !== w.id; });
-        delete state.progress[w.id]; delete state.spell[w.id];
+        delete state.progress[w.id]; delete state.spell[w.id]; deleteClip(w.id);
         if ($('editId').value === w.id) resetForm();
         save(); renderParent(); toast('Deleted ' + w.word);
       });
@@ -650,6 +837,9 @@
     $('wordForm').reset(); $('editId').value = '';
     $('addTitle').textContent = 'Add a word'; $('saveWordBtn').textContent = 'Add word';
     $('cancelEditBtn').hidden = true;
+    if (rec) rec.stop();
+    freshRec = {};
+    renderRecBox();
   }
   function startEdit(w) {
     $('editId').value = w.id; $('fWord').value = w.word; $('fMeaning').value = w.meaning; $('fSentence').value = w.sentence || '';
@@ -657,6 +847,7 @@
     $('cancelEditBtn').hidden = false;
     $('addTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
     $('fWord').focus({ preventScroll: true });
+    renderRecBox();
   }
   function hasWord(l, word, exceptId) {
     var k = word.toLowerCase();
@@ -672,7 +863,7 @@
     if (id) {
       var w = l.words.filter(function (x) { return x.id === id; })[0];
       if (w) {
-        if (w.word.toLowerCase() !== word.toLowerCase()) { delete state.progress[w.id]; delete state.spell[w.id]; } // new word = fresh start
+        if (w.word.toLowerCase() !== word.toLowerCase()) { delete state.progress[w.id]; delete state.spell[w.id]; if (!freshRec[w.id]) deleteClip(w.id); } // new word = fresh start
         w.word = word; w.meaning = meaning; w.sentence = sentence;
       }
       toast('Saved ' + word);
@@ -681,6 +872,62 @@
       toast('Added ' + word);
     }
     save(); resetForm(); renderParent(); $('fWord').focus();
+  }
+  function renderRecBox() {
+    var id = $('editId').value;
+    $('recBox').hidden = !(canRecord && id);
+    $('recTip').hidden = !(canRecord && !id);
+    if (!id) return;
+    var has = !!myClips[id];
+    $('recPlayBtn').hidden = !has; $('recDelBtn').hidden = !has;
+    if (!rec) { $('recBtn').textContent = has ? '🎙️ Record again' : '🎙️ Record'; $('recBtn').classList.remove('recording'); }
+  }
+  function renderVoiceSettings() {
+    var vp = voicePrefs();
+    var sel = $('voiceSelect'); sel.innerHTML = '';
+    var auto = el('option', '', 'Automatic (clearest available)'); auto.value = ''; sel.appendChild(auto);
+    var best = chosenVoice();
+    if (best && !vp.name) auto.textContent = 'Automatic: ' + best.name;
+    voiceList.filter(function (v) { return voiceScore(v) > -100 || v.name === vp.name; }).forEach(function (v) {
+      var o = el('option', '', v.name + ' (' + v.lang + ')' + (voiceScore(v) >= 85 ? ' ★' : ''));
+      o.value = v.name; if (v.name === vp.name) o.selected = true; sel.appendChild(o);
+    });
+    $('voiceControls').hidden = !canSpeak;
+    $('testVoiceBtn').hidden = !canSpeak;
+    $('rateRange').value = vp.rate || DEFAULT_RATE;
+    $('rateVal').textContent = Number(vp.rate || DEFAULT_RATE).toFixed(2);
+    $('voiceMsg').textContent = canSpeak && !voiceList.length ? 'No voice list from this browser yet, so its default voice is used.' : '';
+  }
+  function wireVoiceSettings() {
+    $('voiceSelect').addEventListener('change', function () {
+      voicePrefs().name = this.value; save();
+      speak('enormous. A blue whale is an enormous animal.');
+    });
+    $('rateRange').addEventListener('input', function () {
+      voicePrefs().rate = Number(this.value); $('rateVal').textContent = Number(this.value).toFixed(2);
+    });
+    $('rateRange').addEventListener('change', function () { save(); });
+    $('testVoiceBtn').addEventListener('click', function () {
+      var v = chosenVoice();
+      $('voiceMsg').textContent = v ? 'Playing: ' + v.name : 'Playing the device’s default voice.';
+      speak('enormous. A blue whale is an enormous animal.');
+    });
+    $('testRecordedBtn').addEventListener('click', function () {
+      $('voiceMsg').textContent = 'Playing the recorded voice.';
+      sayWord({ id: '-', word: 'enormous' }, false);
+    });
+    $('recBtn').addEventListener('click', function () {
+      var id = $('editId').value; if (!id) return;
+      startRecording(id, function (st) {
+        if (st === 'recording') { $('recBtn').textContent = '⏹️ Stop'; $('recBtn').classList.add('recording'); }
+        else { renderRecBox(); renderParent(); }
+      });
+    });
+    $('recPlayBtn').addEventListener('click', function () { var id = $('editId').value; if (myClips[id]) playPlan([{ src: myClips[id] }]); });
+    $('recDelBtn').addEventListener('click', function () {
+      var id = $('editId').value;
+      deleteClip(id).then(function () { renderRecBox(); renderParent(); toast('Recording removed'); });
+    });
   }
   function parseBulk(text) {
     var out = [], bad = 0;
@@ -728,7 +975,7 @@
     $('flipBtn').addEventListener('click', function () { $('card').click(); });
     $('speakBtn').addEventListener('click', function () {
       if (!current) return;
-      speak($('card').classList.contains('flipped') ? current.word + '. ' + current.meaning : current.word);
+      if ($('card').classList.contains('flipped')) sayMeaning(current); else sayWord(current);
     });
     $('knowBtn').addEventListener('click', function () { answer(true); });
     $('learningBtn').addEventListener('click', function () { answer(false); });
@@ -761,7 +1008,7 @@
       if (state.lists.length < 2) { toast('You need at least one list.'); return; }
       var l = activeList();
       if (!confirm('Delete the list \u201C' + l.name + '\u201D and its ' + l.words.length + ' words?')) return;
-      l.words.forEach(function (w) { delete state.progress[w.id]; delete state.spell[w.id]; });
+      l.words.forEach(function (w) { delete state.progress[w.id]; delete state.spell[w.id]; deleteClip(w.id); });
       delete state.spellBest[l.id];
       state.lists = state.lists.filter(function (x) { return x.id !== l.id; });
       state.activeId = state.lists[0].id; save(); resetForm(); renderParent(); toast('List deleted');
@@ -784,9 +1031,17 @@
     // Lock grown-ups again when the app goes to the background.
     document.addEventListener('visibilitychange', function () { if (document.hidden) parentUnlocked = false; });
 
-    if (canSpeak && window.speechSynthesis.onvoiceschanged !== undefined) {
-      window.speechSynthesis.onvoiceschanged = function () {};
+    if (canSpeak) {
+      loadVoices();
+      try {
+        if (window.speechSynthesis.addEventListener) window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
+        else window.speechSynthesis.onvoiceschanged = loadVoices;
+      } catch (e) {}
+      setTimeout(loadVoices, 1000); // Safari sometimes loads voices late without an event
     }
+    onVoicesLoaded = function () { if (!$('view-parent').hidden && !$('parentBody').hidden) renderVoiceSettings(); };
+    loadClips().then(function () { if (!$('view-parent').hidden) renderParent(); });
+    wireVoiceSettings();
 
     route();
 
@@ -798,7 +1053,7 @@
   }
 
   // expose small bits for testing only
-  window.__wordWizard = { parseBulk: parseBulk, getState: function () { return state; }, spellNow: function () { return sp && sp.queue[sp.idx] ? sp.queue[sp.idx].word : null; }, canSpeak: function () { return canSpeak; } };
+  window.__wordWizard = { parseBulk: parseBulk, getState: function () { return state; }, spellNow: function () { return sp && sp.queue[sp.idx] ? sp.queue[sp.idx].word : null; }, canSpeak: function () { return canSpeak; }, playLog: playLog, voices: function () { return voiceList.map(function (v) { return v.name + ' | ' + v.lang + ' | ' + voiceScore(v); }); }, clips: function () { return Object.keys(myClips); } };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
