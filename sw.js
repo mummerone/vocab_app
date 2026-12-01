@@ -1,10 +1,10 @@
 /* Word Wizard offline cache. Bump CACHE when files change so phones get the update. */
-var CACHE = 'word-wizard-v1';
+var CACHE = 'word-wizard-v2';
 var ASSETS = [
   './',
   './index.html',
-  './styles.css?v=1',
-  './app.js?v=1',
+  './styles.css?v=2',
+  './app.js?v=2',
   './manifest.json',
   './icon.svg',
   './icon-192.png',

@@ -68,8 +68,8 @@ h1 { font-size: 1.6rem; margin: 0; }
 .hello { font-size: 1.8rem; margin-top: 6px; }
 
 /* ---------- Home ---------- */
-.home-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
-@media (min-width: 640px) { .home-grid { grid-template-columns: repeat(3, 1fr); } }
+.home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (min-width: 640px) { .home-grid { grid-template-columns: repeat(4, 1fr); gap: 14px; } }
 .big-btn {
   display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
   min-height: 130px; padding: 18px; border-radius: var(--radius);
@@ -80,6 +80,7 @@ h1 { font-size: 1.6rem; margin: 0; }
 .btn-flash { background: var(--purple); }
 .btn-match { background: var(--orange); }
 .btn-stars { background: var(--green); }
+.btn-spell { background: var(--blue); }
 .big-emoji { font-size: 2.6rem; line-height: 1; }
 .big-label { font-size: 1.5rem; font-weight: 800; margin-top: 6px; }
 .big-hint { font-size: 1rem; opacity: 0.95; }
@@ -164,7 +165,8 @@ h1 { font-size: 1.6rem; margin: 0; }
 
 /* ---------- Progress ---------- */
 .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-@media (min-width: 640px) { .stat-grid { grid-template-columns: repeat(4, 1fr); } }
+.stat-grid .stat:last-child:nth-child(odd) { grid-column: span 2; }
+@media (min-width: 640px) { .stat-grid { grid-template-columns: repeat(5, 1fr); } .stat-grid .stat:last-child:nth-child(odd) { grid-column: auto; } }
 .stat { background: var(--white); border-radius: var(--radius); padding: 14px; text-align: center; box-shadow: var(--shadow); display: flex; flex-direction: column; }
 .stat-num { font-size: 2rem; font-weight: 800; color: var(--purple-dark); }
 .stat-label { font-size: 0.95rem; color: var(--ink-soft); font-weight: 700; }
@@ -232,3 +234,45 @@ h1[tabindex="-1"]:focus { outline: none; }
   .card-meaning { font-size: 2rem; }
   .card-sentence { font-size: 1.25rem; }
 }
+
+/* ---------- Hear & Spell ---------- */
+.big-btn { min-height: 140px; padding: 14px 10px; }
+.big-label { font-size: 1.3rem; line-height: 1.2; }
+.big-hint { font-size: 0.9rem; }
+@media (min-width: 640px) { .big-label { font-size: 1.45rem; } .big-hint { font-size: 1rem; } }
+.spell-meta { display: flex; justify-content: space-between; margin: 0 0 10px; font-weight: 800; color: var(--ink-soft); }
+.spell-hear { display: flex; gap: 10px; margin-bottom: 12px; }
+.hear-btn { flex: 1.5; background: var(--blue); font-size: 1.15rem; min-height: 56px; white-space: nowrap; padding: 10px 12px; }
+.spell-hear .tool-btn { flex: 1; min-height: 56px; white-space: nowrap; padding: 10px 10px; }
+.spell-novoice { background: var(--white); border: 3px dashed #90CAF9; border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px; }
+.clue-label { margin: 0; font-weight: 700; color: var(--ink-soft); font-size: 0.95rem; }
+.clue { margin: 4px 0 0; font-size: 1.35rem; font-weight: 800; }
+.spell-form { display: flex; gap: 10px; align-items: stretch; }
+.spell-input {
+  flex: 1; min-width: 0; min-height: 68px; padding: 10px 14px; border-radius: 16px;
+  border: 4px solid #CFC4A6; background: var(--white); font-size: 1.7rem; font-weight: 800;
+  letter-spacing: 1px; color: var(--ink);
+}
+.spell-input:focus { outline: none; border-color: var(--purple); }
+.spell-input.ok { border-color: #2E9E4F; background: #DDF7E4; color: var(--green-dark); }
+.spell-input.bad { border-color: #D93A3A; background: #FFE3E3; color: #8E1020; animation: shake 0.4s; }
+.spell-action { min-width: 104px; min-height: 68px; }
+.spell-action.next { background: var(--purple); }
+.spell-feedback { min-height: 150px; margin-top: 12px; }
+.fb-ok { text-align: center; font-size: 1.6rem; font-weight: 800; color: var(--green-dark); margin: 10px 0 0; }
+.fb-box { background: var(--white); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); border: 3px solid #F1B9C3; }
+.fb-row { margin: 0 0 6px; }
+.fb-label { display: block; font-size: 0.9rem; font-weight: 700; color: var(--ink-soft); }
+.fb-word { font-size: 1.9rem; font-weight: 800; letter-spacing: 2px; word-break: break-all; line-height: 1.25; }
+.fb-try .fb-word { font-size: 1.4rem; color: var(--ink-soft); }
+.fb-right .fb-word { color: var(--green-dark); }
+.fb-word .miss { background: #FFE08A; color: #7A2E00; border-bottom: 4px solid #C2410C; border-radius: 4px; padding: 0 1px; }
+.fb-word .extra { color: #B3122B; text-decoration: line-through; text-decoration-thickness: 3px; }
+.fb-hint { font-size: 0.9rem; color: var(--ink-soft); margin: 4px 0 0; }
+.spell-end { text-align: center; background: var(--white); border-radius: var(--radius); padding: 20px 16px; box-shadow: var(--shadow); }
+.spell-final { font-size: 3rem; font-weight: 800; color: var(--purple-dark); margin: 0; }
+.missed-list { list-style: none; padding: 0; margin: 0 0 16px; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.missed-list li { background: #FFF3E0; border-radius: 12px; padding: 10px 12px; }
+.missed-list b { font-size: 1.2rem; }
+.missed-list span { display: block; color: var(--ink-soft); font-size: 0.95rem; }
+@media (min-width: 640px) { .spell-input { font-size: 2.1rem; min-height: 80px; } .fb-word { font-size: 2.4rem; } }

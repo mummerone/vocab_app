@@ -50,7 +50,7 @@
   }
   function defaultState() {
     var list = makeStarter();
-    return { version: 1, lists: [list], activeId: list.id, progress: {}, days: {}, best: {}, pin: '' };
+    return { version: 1, lists: [list], activeId: list.id, progress: {}, days: {}, best: {}, spell: {}, spellBest: {}, pin: '' };
   }
   var state;
   function load() {
@@ -59,7 +59,7 @@
       if (raw) {
         var s = JSON.parse(raw);
         if (s && Array.isArray(s.lists)) {
-          s.progress = s.progress || {}; s.days = s.days || {}; s.best = s.best || {}; s.pin = s.pin || '';
+          s.progress = s.progress || {}; s.days = s.days || {}; s.best = s.best || {}; s.spell = s.spell || {}; s.spellBest = s.spellBest || {}; s.pin = s.pin || '';
           if (!s.lists.length) s.lists.push(makeStarter());
           if (!s.lists.some(function (l) { return l.id === s.activeId; })) s.activeId = s.lists[0].id;
           return s;
@@ -126,34 +126,37 @@
   }
 
   // ---------- speech ----------
-  var canSpeak = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
-  function speak(text) {
+  var canSpeak = !!window.speechSynthesis && typeof window.speechSynthesis.speak === 'function' && typeof window.SpeechSynthesisUtterance === 'function';
+  function speak(text, rate) {
     if (!canSpeak) return;
     try {
       window.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-US'; u.rate = 0.85; u.pitch = 1.05;
+      u.lang = 'en-US'; u.rate = rate || 0.85; u.pitch = 1.0;
       var voices = window.speechSynthesis.getVoices() || [];
-      var v = voices.filter(function (x) { return /^en(-|_)US/i.test(x.lang); })[0] || voices.filter(function (x) { return /^en/i.test(x.lang); })[0];
+      var us = voices.filter(function (x) { return /^en(-|_)US/i.test(x.lang); });
+      var v = us.filter(function (x) { return /samantha|google us english|aria|jenny|ava|allison/i.test(x.name); })[0] || us.filter(function (x) { return x.localService; })[0] || us[0] || voices.filter(function (x) { return /^en/i.test(x.lang); })[0];
       if (v) u.voice = v;
       window.speechSynthesis.speak(u);
     } catch (e) { /* ignore */ }
   }
 
   // ---------- routing ----------
-  var VIEWS = ['home', 'flash', 'match', 'progress', 'parent'];
+  var VIEWS = ['home', 'flash', 'match', 'spell', 'progress', 'parent'];
   var parentUnlocked = false;
   function route() {
     var name = (location.hash || '#home').slice(1);
     if (VIEWS.indexOf(name) < 0) name = 'home';
     if (name !== 'match') stopTimer();
     $('confetti').innerHTML = '';
-    if (canSpeak && name !== 'flash') { try { window.speechSynthesis.cancel(); } catch (e) {} }
+    if (name !== 'spell' && sp) { clearTimeout(sp.timer); sp = null; }
+    if (canSpeak && name !== 'flash' && name !== 'spell') { try { window.speechSynthesis.cancel(); } catch (e) {} }
     VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== name; });
     window.scrollTo(0, 0);
     if (name === 'home') renderHome();
     if (name === 'flash') startFlash();
     if (name === 'match') newMatch();
+    if (name === 'spell') { startSpell(); return; }
     if (name === 'progress') renderProgress();
     if (name === 'parent') openParent();
     var h = $('view-' + name).querySelector('h1');
@@ -335,6 +338,224 @@
     }, 50);
   }
 
+  // ---------- sounds (generated, no files) ----------
+  var actx = null;
+  function audio() {
+    try {
+      if (!actx) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        actx = new AC();
+      }
+      if (actx.state === 'suspended') actx.resume();
+      return actx;
+    } catch (e) { return null; }
+  }
+  function tone(ctx, type, freq, start, dur, vol, freqEnd) {
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, start);
+    if (freqEnd) o.frequency.linearRampToValueAtTime(freqEnd, start + dur);
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.exponentialRampToValueAtTime(vol, start + 0.02);
+    g.gain.setValueAtTime(vol, start + dur * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(start); o.stop(start + dur + 0.05);
+  }
+  function chime() {
+    var ctx = audio(); if (!ctx) return;
+    var t = ctx.currentTime + 0.01;
+    [659.25, 783.99, 1046.5].forEach(function (f, i) { tone(ctx, 'sine', f, t + i * 0.11, 0.28, 0.25); });
+  }
+  function buzz() {
+    var ctx = audio(); if (!ctx) return;
+    var t = ctx.currentTime + 0.01;
+    tone(ctx, 'sawtooth', 120, t, 0.42, 0.18, 95);
+    tone(ctx, 'square', 60, t, 0.42, 0.08);
+  }
+
+  // ---------- hear & spell ----------
+  var SPELL_ROUND = 10;
+  var sp = null;
+  function spellRec(id) {
+    var r = state.spell[id];
+    if (!r) r = state.spell[id] = { level: 0, right: 0, wrong: 0 };
+    return r;
+  }
+  function pickSpellRound() {
+    var words = activeList().words.slice();
+    var n = Math.min(SPELL_ROUND, words.length), out = [];
+    // Weighted pick without repeats: missed words come back more often.
+    var weights = { 0: 6, 1: 4, 2: 2 };
+    while (out.length < n) {
+      var total = 0;
+      var ws = words.map(function (w) {
+        var r = state.spell[w.id];
+        var wt = !r ? 5 : (r.level >= 3 ? 1 : weights[r.level]);
+        if (r && r.wrong > r.right) wt += 2;
+        total += wt; return wt;
+      });
+      var x = Math.random() * total, k = words.length - 1;
+      for (var i = 0; i < words.length; i++) { x -= ws[i]; if (x <= 0) { k = i; break; } }
+      out.push(words.splice(k, 1)[0]);
+    }
+    return out;
+  }
+  function spellSpeak(text, delay) {
+    if (!canSpeak) return;
+    var mine = sp;
+    setTimeout(function () { if (sp && sp === mine) speak(text, 0.75); }, delay || 0);
+  }
+  function startSpell() {
+    clearTimeout(sp && sp.timer);
+    var words = activeList().words;
+    $('spellEmpty').hidden = words.length > 0;
+    $('spellArea').hidden = words.length === 0;
+    if (!words.length) { sp = null; return; }
+    sp = { queue: pickSpellRound(), idx: 0, score: 0, missed: [], phase: 'answer', timer: null };
+    $('spellEnd').hidden = true;
+    $('spellPlay').hidden = false;
+    $('spellHear').hidden = !canSpeak;
+    $('spellNoVoice').hidden = canSpeak;
+    showSpellWord();
+  }
+  function spellWord() { return sp.queue[sp.idx]; }
+  function showSpellWord() {
+    var w = spellWord();
+    sp.phase = 'answer';
+    var inp = $('spellInput');
+    inp.value = ''; inp.classList.remove('ok', 'bad');
+    inp.setAttribute('aria-invalid', 'false');
+    $('spellFeedback').innerHTML = '';
+    $('spellActionBtn').textContent = 'Check';
+    $('spellActionBtn').classList.remove('next');
+    $('spellCount').textContent = 'Word ' + (sp.idx + 1) + ' of ' + sp.queue.length;
+    $('spellScore').textContent = '⭐ ' + sp.score;
+    $('hearSentenceBtn').hidden = !w.sentence;
+    $('spellClue').textContent = w.meaning;
+    try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
+    spellSpeak(w.word, 250);
+  }
+  function lcsMarks(a, b) {
+    // Marks which letters of a (her try) and b (correct word) line up, so the differences can be highlighted.
+    var n = a.length, m = b.length, i, j, dp = [];
+    for (i = 0; i <= n; i++) { dp.push(new Array(m + 1).fill(0)); }
+    for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--)
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    var ma = new Array(n).fill(false), mb = new Array(m).fill(false);
+    i = 0; j = 0;
+    while (i < n && j < m) {
+      if (a[i] === b[j]) { ma[i] = mb[j] = true; i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++;
+    }
+    return { a: ma, b: mb };
+  }
+  function letters(text, marks, cls) {
+    var span = el('span', 'fb-word');
+    for (var i = 0; i < text.length; i++) span.appendChild(marks[i] ? document.createTextNode(text[i]) : el('span', cls, text[i]));
+    return span;
+  }
+  function spellAction() {
+    if (!sp) return;
+    if (sp.phase === 'answer') checkSpelling();
+    else if (sp.phase === 'ok' || sp.phase === 'wrong') nextSpell();
+  }
+  function checkSpelling() {
+    var inp = $('spellInput');
+    var tryText = inp.value.trim();
+    if (!tryText) { toast('Type the word first, then press Check.'); inp.focus(); return; }
+    var w = spellWord();
+    var p = prog(w.id), r = spellRec(w.id);
+    p.seen = (p.seen || 0) + 1;
+    var fb = $('spellFeedback'); fb.innerHTML = '';
+    sp.shown = inp.value;
+    if (tryText.toLowerCase() === w.word.trim().toLowerCase()) {
+      sp.phase = 'ok'; sp.score++;
+      r.right++; r.level = Math.min(r.level + 1, MASTER_LEVEL);
+      var wasMastered = p.level >= MASTER_LEVEL;
+      p.level = Math.min(p.level + 1, MASTER_LEVEL);
+      inp.classList.add('ok');
+      chime();
+      var msg = ['Correct! 🎉', 'You spelled it! 🌟', 'Perfect! ✅', 'Super speller! 🚀'][Math.floor(Math.random() * 4)];
+      if (!wasMastered && p.level >= MASTER_LEVEL) { msg = 'Correct! You mastered \u201C' + w.word + '\u201D! 🏆'; addStars(3); }
+      fb.appendChild(el('p', 'fb-ok', msg + ' +1 ⭐'));
+      addStars(1);
+      $('spellScore').textContent = '⭐ ' + sp.score;
+      $('spellActionBtn').textContent = 'Next ▶';
+      $('spellActionBtn').classList.add('next');
+      sp.timer = setTimeout(nextSpell, 1100);
+    } else {
+      sp.phase = 'wrong';
+      r.wrong++; r.level = 0; p.level = 0;
+      sp.missed.push({ word: w.word, tried: tryText, meaning: w.meaning });
+      inp.classList.remove('bad'); void inp.offsetWidth; inp.classList.add('bad');
+      inp.setAttribute('aria-invalid', 'true');
+      buzz();
+      if (navigator.vibrate) { try { navigator.vibrate(250); } catch (e) {} }
+      var m = lcsMarks(tryText.toLowerCase(), w.word.toLowerCase());
+      var box = el('div', 'fb-box');
+      var row1 = el('p', 'fb-row fb-try'); row1.appendChild(el('span', 'fb-label', 'You typed:'));
+      row1.appendChild(letters(tryText, m.a, 'extra'));
+      var row2 = el('p', 'fb-row fb-right'); row2.appendChild(el('span', 'fb-label', 'Correct spelling:'));
+      row2.appendChild(letters(w.word, m.b, 'miss'));
+      box.appendChild(row2); box.appendChild(row1);
+      box.appendChild(el('p', 'fb-hint', 'Yellow letters are the tricky part. Tap Next or press Enter.'));
+      fb.appendChild(box);
+      $('spellActionBtn').textContent = 'Next ▶';
+      $('spellActionBtn').classList.add('next');
+      spellSpeak(w.word, 550);
+      save();
+    }
+    inp.focus({ preventScroll: true });
+  }
+  function nextSpell() {
+    if (!sp) return;
+    clearTimeout(sp.timer); sp.timer = null;
+    sp.idx++;
+    if (sp.idx >= sp.queue.length) finishSpell(); else showSpellWord();
+  }
+  function finishSpell() {
+    sp.phase = 'done';
+    var total = sp.queue.length, score = sp.score;
+    var prev = state.spellBest[state.activeId];
+    var better = !prev || score / total > prev.score / prev.total || (score / total === prev.score / prev.total && total > prev.total);
+    if (better) state.spellBest[state.activeId] = { score: score, total: total };
+    save();
+    $('spellPlay').hidden = true;
+    $('spellEnd').hidden = false;
+    $('spellFinal').textContent = score + '/' + total;
+    var ratio = score / total;
+    $('spellEndMsg').textContent = ratio === 1 ? 'Perfect spelling! 🏆' : ratio >= 0.7 ? 'Great spelling! 🎉' : 'Nice try! Keep practicing 💪';
+    $('spellBestMsg').textContent = better && prev ? 'New best score! 🏅' : (prev && !better ? 'Best: ' + prev.score + '/' + prev.total : '');
+    var ul = $('spellMissed'); ul.innerHTML = '';
+    sp.missed.forEach(function (x) {
+      var li = el('li'); li.appendChild(el('b', '', x.word));
+      li.appendChild(el('span', '', 'You typed \u201C' + x.tried + '\u201D \u00B7 ' + x.meaning));
+      ul.appendChild(li);
+    });
+    $('spellMissedWrap').hidden = !sp.missed.length;
+    if (ratio >= 0.7) { confetti(); chime(); }
+    setTimeout(function () { $('spellAgainBtn').focus({ preventScroll: true }); }, 50);
+  }
+  function wireSpell() {
+    $('spellForm').addEventListener('submit', function (e) { e.preventDefault(); spellAction(); });
+    $('spellInput').addEventListener('input', function () {
+      // After Check, the box is frozen until Next so a stray key can't erase the answer.
+      if (sp && sp.phase !== 'answer') this.value = sp.shown;
+    });
+    $('hearAgainBtn').addEventListener('click', function () { if (sp && sp.phase !== 'done') speak(spellWord().word, 0.75); $('spellInput').focus({ preventScroll: true }); });
+    $('hearSentenceBtn').addEventListener('click', function () {
+      if (!sp || sp.phase === 'done') return;
+      var w = spellWord(); speak(w.word + '. ' + (w.sentence || '') + ' ' + w.word + '.', 0.8);
+      $('spellInput').focus({ preventScroll: true });
+    });
+    // Keep the phone keyboard up: buttons don't steal focus from the text box.
+    ['hearAgainBtn', 'hearSentenceBtn', 'spellActionBtn'].forEach(function (id) {
+      $(id).addEventListener('mousedown', function (e) { e.preventDefault(); });
+    });
+    $('spellAgainBtn').addEventListener('click', startSpell);
+  }
+
   // ---------- progress ----------
   function renderProgress() {
     renderTopStats();
@@ -345,6 +566,8 @@
     var bests = Object.keys(state.best).filter(function (k) { return k.indexOf(state.activeId + ':') === 0; })
       .map(function (k) { return state.best[k]; });
     $('pBest').textContent = bests.length ? fmtTime(Math.min.apply(null, bests)) : '—';
+    var sb = state.spellBest[state.activeId];
+    $('pSpell').textContent = sb ? sb.score + '/' + sb.total : '—';
 
     var wc = $('weekChart'); wc.innerHTML = '';
     var names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -390,6 +613,7 @@
     else { $('pinError').textContent = 'That PIN is not right. Try again.'; $('pinEntry').value = ''; }
   }
   function renderParent() {
+    $('noSpeechNote').hidden = canSpeak;
     var sel = $('listSelect'); sel.innerHTML = '';
     state.lists.forEach(function (l) {
       var o = el('option', '', l.name + ' (' + l.words.length + ')'); o.value = l.id;
@@ -414,7 +638,7 @@
       d.addEventListener('click', function () {
         if (!confirm('Delete \u201C' + w.word + '\u201D?')) return;
         l.words = l.words.filter(function (x) { return x.id !== w.id; });
-        delete state.progress[w.id];
+        delete state.progress[w.id]; delete state.spell[w.id];
         if ($('editId').value === w.id) resetForm();
         save(); renderParent(); toast('Deleted ' + w.word);
       });
@@ -448,7 +672,7 @@
     if (id) {
       var w = l.words.filter(function (x) { return x.id === id; })[0];
       if (w) {
-        if (w.word.toLowerCase() !== word.toLowerCase()) delete state.progress[w.id]; // new word = fresh start
+        if (w.word.toLowerCase() !== word.toLowerCase()) { delete state.progress[w.id]; delete state.spell[w.id]; } // new word = fresh start
         w.word = word; w.meaning = meaning; w.sentence = sentence;
       }
       toast('Saved ' + word);
@@ -510,6 +734,7 @@
     $('learningBtn').addEventListener('click', function () { answer(false); });
 
     $('playAgainBtn').addEventListener('click', newMatch);
+    wireSpell();
 
     $('pinGo').addEventListener('click', tryPin);
     $('pinEntry').addEventListener('keydown', function (e) { if (e.key === 'Enter') tryPin(); });
@@ -536,7 +761,8 @@
       if (state.lists.length < 2) { toast('You need at least one list.'); return; }
       var l = activeList();
       if (!confirm('Delete the list \u201C' + l.name + '\u201D and its ' + l.words.length + ' words?')) return;
-      l.words.forEach(function (w) { delete state.progress[w.id]; });
+      l.words.forEach(function (w) { delete state.progress[w.id]; delete state.spell[w.id]; });
+      delete state.spellBest[l.id];
       state.lists = state.lists.filter(function (x) { return x.id !== l.id; });
       state.activeId = state.lists[0].id; save(); resetForm(); renderParent(); toast('List deleted');
     });
@@ -550,8 +776,8 @@
       $('settingsMsg').textContent = v ? 'PIN saved. You\u2019ll need it to open Grown-ups next time.' : 'PIN removed.';
     });
     $('resetProgressBtn').addEventListener('click', function () {
-      if (!confirm('Reset all stars, streaks, best times and mastered words? Word lists stay.')) return;
-      state.progress = {}; state.days = {}; state.best = {}; save(); renderTopStats();
+      if (!confirm('Reset all stars, streaks, best times, spelling scores and mastered words? Word lists stay.')) return;
+      state.progress = {}; state.days = {}; state.best = {}; state.spell = {}; state.spellBest = {}; save(); renderTopStats();
       $('settingsMsg').textContent = 'Progress reset.';
     });
 
@@ -572,7 +798,7 @@
   }
 
   // expose small bits for testing only
-  window.__wordWizard = { parseBulk: parseBulk, getState: function () { return state; } };
+  window.__wordWizard = { parseBulk: parseBulk, getState: function () { return state; }, spellNow: function () { return sp && sp.queue[sp.idx] ? sp.queue[sp.idx].word : null; }, canSpeak: function () { return canSpeak; } };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

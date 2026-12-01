@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=1">
+  <link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
   <header class="topbar">
@@ -42,6 +42,11 @@
           <span class="big-emoji" aria-hidden="true">🧩</span>
           <span class="big-label">Match Game</span>
           <span class="big-hint">Beat your best time</span>
+        </a>
+        <a class="big-btn btn-spell" href="#spell">
+          <span class="big-emoji" aria-hidden="true">🎧</span>
+          <span class="big-label">Hear &amp; Spell</span>
+          <span class="big-hint">Listen, then type it</span>
         </a>
         <a class="big-btn btn-stars" href="#progress">
           <span class="big-emoji" aria-hidden="true">🏆</span>
@@ -121,6 +126,47 @@
       </div>
     </section>
 
+    <!-- HEAR & SPELL -->
+    <section id="view-spell" class="view" hidden aria-labelledby="spellTitle">
+      <div class="view-head">
+        <a class="back-btn" href="#home">← Home</a>
+        <h1 id="spellTitle">Hear &amp; Spell</h1>
+      </div>
+      <div id="spellEmpty" class="empty" hidden>
+        <p>No words yet! Ask a grown-up to add this week's words.</p>
+      </div>
+      <div id="spellArea">
+        <div id="spellPlay">
+          <p class="spell-meta"><span id="spellCount">Word 1 of 10</span><span id="spellScore">⭐ 0</span></p>
+          <div id="spellNoVoice" class="spell-novoice" hidden>
+            <p class="clue-label">Clue: what the word means</p>
+            <p class="clue" id="spellClue"></p>
+            <p class="note">Grown-ups: this browser can't speak words out loud, so the meaning is shown as a clue. Try Safari or Chrome, and check the sound is on.</p>
+          </div>
+          <div class="spell-hear" id="spellHear">
+            <button type="button" class="act-btn hear-btn" id="hearAgainBtn">🔊 Hear it again</button>
+            <button type="button" class="tool-btn" id="hearSentenceBtn">💬 Sentence</button>
+          </div>
+          <form id="spellForm" class="spell-form" autocomplete="off" novalidate>
+            <label for="spellInput" class="sr-only">Type the word you hear</label>
+            <input id="spellInput" class="spell-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="40" placeholder="Type it here">
+            <button type="submit" class="act-btn act-know spell-action" id="spellActionBtn">Check</button>
+          </form>
+          <div class="spell-feedback" id="spellFeedback" aria-live="polite"></div>
+        </div>
+        <div class="spell-end" id="spellEnd" hidden>
+          <p class="done-big" id="spellEndMsg">Great spelling!</p>
+          <p class="spell-final" id="spellFinal">0/10</p>
+          <p class="done-small" id="spellBestMsg"></p>
+          <div id="spellMissedWrap" hidden>
+            <h2 class="h2">Words to practice</h2>
+            <ul class="missed-list" id="spellMissed"></ul>
+          </div>
+          <button type="button" class="act-btn act-know" id="spellAgainBtn">▶️ Play again</button>
+        </div>
+      </div>
+    </section>
+
     <!-- PROGRESS -->
     <section id="view-progress" class="view" hidden aria-labelledby="progTitle">
       <div class="view-head">
@@ -132,6 +178,7 @@
         <div class="stat"><span class="stat-num" id="pStreak">0</span><span class="stat-label">🔥 day streak</span></div>
         <div class="stat"><span class="stat-num" id="pMastered">0</span><span class="stat-label">🏆 words mastered</span></div>
         <div class="stat"><span class="stat-num" id="pBest">—</span><span class="stat-label">🏅 best match time</span></div>
+        <div class="stat"><span class="stat-num" id="pSpell">—</span><span class="stat-label">🎧 best spelling score</span></div>
       </div>
       <h2 class="h2">This week</h2>
       <div class="week" id="weekChart" aria-label="Stars in the last 7 days"></div>
@@ -207,6 +254,7 @@
             <button type="button" class="small-btn danger" id="resetProgressBtn">Reset stars &amp; progress</button>
           </div>
           <p class="note" id="settingsMsg" aria-live="polite"></p>
+          <p class="error" id="noSpeechNote" hidden>Heads up: this browser can't speak words out loud, so Hear &amp; Spell shows the meaning as a clue instead. Safari (iPhone/iPad) or Chrome usually work. Also check the volume and silent switch.</p>
           <p class="note">Everything is saved only on this device. No ads, no accounts, nothing is sent anywhere.</p>
         </div>
       </div>
@@ -216,6 +264,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="confetti" class="confetti" aria-hidden="true"></div>
 
-  <script src="app.js?v=1"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
